@@ -1,0 +1,721 @@
+<Window x:Class="AfkClient.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AfkClient.App"
+        xmlns:sys="clr-namespace:System;assembly=mscorlib"
+        Title="AFK Client" Width="1280" Height="840" MinWidth="1060" MinHeight="640"
+        Background="{StaticResource Bg}" WindowStartupLocation="CenterScreen"
+        FontFamily="{StaticResource UiFont}" FontSize="13" Foreground="{StaticResource Text}"
+        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <local:EqualsConverter x:Key="Eq"/>
+        <local:ShowConverter x:Key="Show"/>
+        <local:MatchConverter x:Key="Match"/>
+        <local:NotConverter x:Key="Not"/>
+
+        <Style x:Key="Gap" TargetType="Border">
+            <Setter Property="Height" Value="16"/>
+        </Style>
+        <Style x:Key="Inline" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSub}"/>
+        </Style>
+        <Style x:Key="Panel" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Setter Property="Padding" Value="22,20"/>
+            <Setter Property="CornerRadius" Value="12"/>
+        </Style>
+
+        <!-- The head of a card: an icon tile, a title and a line under it. -->
+        <DataTemplate x:Key="SectionHead">
+            <DockPanel Margin="0,0,0,14">
+                <Border Style="{StaticResource SectionIcon}">
+                    <TextBlock Style="{StaticResource SectionGlyph}" Text="{Binding [0]}"/>
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource H2}" Text="{Binding [1]}"/>
+                    <TextBlock Style="{StaticResource Sub}" Foreground="{StaticResource TextFaint}" FontSize="12" Text="{Binding [2]}" Margin="0,1,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </DataTemplate>
+
+        <!-- The account's coloured tile with its first letter. -->
+        <DataTemplate x:Key="Avatar">
+            <Grid Width="{Binding Tag, RelativeSource={RelativeSource AncestorType=ContentControl}}" Height="{Binding Tag, RelativeSource={RelativeSource AncestorType=ContentControl}}">
+                <Border CornerRadius="9" Background="{Binding AvatarBrush}"/>
+                <TextBlock Text="{Binding Initial}" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14"/>
+                <Ellipse Width="11" Height="11" Fill="{Binding StateBrush}" Stroke="{StaticResource Surface}" StrokeThickness="2.5"
+                         HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3"/>
+            </Grid>
+        </DataTemplate>
+
+        <!-- The state as a coloured badge. -->
+        <DataTemplate x:Key="StateBadge">
+            <Border Background="{Binding StateSoftBrush}" CornerRadius="10" Padding="8,2,10,3" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse Width="6" Height="6" Fill="{Binding StateBrush}" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                    <TextBlock Text="{Binding StateLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding StateBrush}"/>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+
+        <!-- The ticked accounts are the ones Connect, Disconnect, Send and Repeat act on. The same list sits beside
+             the Connect and Chat pages. -->
+        <DataTemplate x:Key="AccountPicks">
+            <Border Style="{StaticResource Card}" Padding="0" CornerRadius="12">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Style="{StaticResource Strip}" Padding="18,16,16,14">
+                        <StackPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource Link}" Content="All" Command="{Binding CheckAllCommand}"/>
+                                    <TextBlock Text="  ·  " Foreground="{StaticResource TextFaint}"/>
+                                    <Button Style="{StaticResource Link}" Content="Online" Command="{Binding CheckOnlineCommand}"/>
+                                    <TextBlock Text="  ·  " Foreground="{StaticResource TextFaint}"/>
+                                    <Button Style="{StaticResource Link}" Content="None" Command="{Binding CheckNoneCommand}"/>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource H2}" Text="Accounts"/>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Sub}" Margin="0,3,0,0" Text="{Binding AccountsSummary}"/>
+                        </StackPanel>
+                    </Border>
+                    <Grid>
+                        <TextBlock Style="{StaticResource Sub}" Margin="18" Text="Add accounts on the Accounts page." Visibility="{Binding HasNoAccounts, Converter={StaticResource Show}}"/>
+                        <ListBox Style="{StaticResource Rows}" ItemsSource="{Binding Accounts}" Padding="6" VirtualizingPanel.IsVirtualizing="True">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="b" Background="Transparent" CornerRadius="8" Margin="0,1">
+                                                    <ContentPresenter/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Surface2}"/></Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type local:AccountVm}">
+                                    <CheckBox Style="{StaticResource Check}" IsChecked="{Binding IsChecked}" Margin="10,8,10,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Avatar}" Tag="30" Margin="0,0,11,0" VerticalAlignment="Top"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="{StaticResource TextFaint}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"
+                                                           Visibility="{Binding Detail, Converter={StaticResource Show}}"/>
+                                            </StackPanel>
+                                            <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource StateBadge}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                        </Grid>
+                                    </CheckBox>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Border x:Name="Root" Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="44"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Title bar -->
+            <DockPanel Background="{StaticResource Surface}">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button Style="{StaticResource Caption}" Height="44" Content="&#xE921;" Click="Minimize_Click" ToolTip="Minimize"/>
+                    <Button x:Name="MaxButton" Style="{StaticResource Caption}" Height="44" Content="&#xE922;" Click="Maximize_Click"/>
+                    <Button Style="{StaticResource CaptionClose}" Height="44" Content="&#xE8BB;" Click="Close_Click" ToolTip="Close"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Border Width="24" Height="24" CornerRadius="7" Background="{StaticResource AccentGrad}" Margin="0,0,10,0">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE708;" FontSize="12" Foreground="White" HorizontalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="AFK Client" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"/>
+                    <Border Background="{StaticResource OkSoft}" CornerRadius="10" Padding="8,2,10,3" Margin="14,0,0,0" VerticalAlignment="Center"
+                            Visibility="{Binding EngineOnline, Converter={StaticResource Show}}">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="6" Height="6" Fill="{StaticResource Ok}" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource Ok}"><Run Text="{Binding EngineOnline, Mode=OneWay}"/><Run Text=" online"/></TextBlock>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </DockPanel>
+
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="216"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Sidebar -->
+                <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,1,0">
+                    <DockPanel Margin="12,16,12,14">
+                        <!-- What the engine (all accounts together) is costing this PC. -->
+                        <Border DockPanel.Dock="Bottom" Background="{StaticResource Surface2}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="14,12">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Caps}" Text="ENGINE" Margin="0,0,0,8"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <TextBlock Text="{Binding EngineOnline}" FontFamily="{StaticResource DisplayFont}" FontSize="26" FontWeight="SemiBold" Foreground="{StaticResource Text}"/>
+                                    <TextBlock Text="online" Foreground="{StaticResource TextSub}" VerticalAlignment="Bottom" Margin="7,0,0,5"/>
+                                </StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Memory" FontSize="11" Foreground="{StaticResource TextFaint}"/>
+                                        <TextBlock Text="{Binding EngineRam}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextSub}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="CPU" FontSize="11" Foreground="{StaticResource TextFaint}"/>
+                                        <TextBlock Text="{Binding EngineCpu}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextSub}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Caps}" Text="MENU" Margin="12,0,0,8"/>
+                            <RadioButton Style="{StaticResource Nav}" GroupName="nav" IsChecked="{Binding Page, Converter={StaticResource Eq}, ConverterParameter=connect}">
+                                <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE768;" Margin="0,0,12,0"/><TextBlock Text="Connect"/></StackPanel>
+                            </RadioButton>
+                            <RadioButton Style="{StaticResource Nav}" GroupName="nav" IsChecked="{Binding Page, Converter={StaticResource Eq}, ConverterParameter=chat}">
+                                <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8BD;" Margin="0,0,12,0"/><TextBlock Text="Chat"/></StackPanel>
+                            </RadioButton>
+                            <RadioButton Style="{StaticResource Nav}" GroupName="nav" IsChecked="{Binding Page, Converter={StaticResource Eq}, ConverterParameter=accounts}">
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Right" Background="{StaticResource Surface3}" CornerRadius="8" Padding="7,0,7,1" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Accounts.Count}" FontSize="11" Foreground="{StaticResource TextSub}"/>
+                                    </Border>
+                                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE716;" Margin="0,0,12,0"/><TextBlock Text="Accounts"/></StackPanel>
+                                </DockPanel>
+                            </RadioButton>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <Grid Grid.Column="1" Background="{StaticResource PageGlow}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- The engine could not start: nothing else works until it does. -->
+                    <Border Background="{StaticResource HighSoft}" BorderBrush="{StaticResource HighEdge}" BorderThickness="0,0,0,1" Padding="20,10"
+                            Visibility="{Binding EngineProblem, Converter={StaticResource Show}}">
+                        <TextBlock Text="{Binding EngineProblem}" Foreground="{StaticResource High}" TextWrapping="Wrap"/>
+                    </Border>
+
+                    <!-- ===== Connect ===================================================================== -->
+                    <Grid Grid.Row="1" Visibility="{Binding Page, Converter={StaticResource Match}, ConverterParameter=connect}" Margin="28,22,22,18">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="22"/>
+                            <ColumnDefinition Width="340"/>
+                        </Grid.ColumnDefinitions>
+                        <ScrollViewer x:Name="SettingsArea" VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
+                            <StackPanel MaxWidth="800" HorizontalAlignment="Stretch">
+                                <TextBlock Style="{StaticResource H1}" Text="Connect" FontSize="26"/>
+                                <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,18" Text="Tick accounts on the right, then connect them to the server. Settings below apply at once to accounts already online."/>
+
+                                <!-- The server and the buttons that act on it. -->
+                                <Border Style="{StaticResource Panel}">
+                                    <StackPanel>
+                                        <ContentControl ContentTemplate="{StaticResource SectionHead}">
+                                            <ContentControl.Content>
+                                                <x:Array Type="{x:Type sys:String}">
+                                                    <sys:String>&#xE774;</sys:String>
+                                                    <sys:String>Server</sys:String>
+                                                    <sys:String>Where the ticked accounts go, and which version they speak</sys:String>
+                                                </x:Array>
+                                            </ContentControl.Content>
+                                        </ContentControl>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="16"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource FieldLabel}" Text="Address"/>
+                                                <TextBox Style="{StaticResource Field}" Height="40" FontSize="14" Tag="play.example.net  or  1.2.3.4:25565" Text="{Binding Config.Address, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Style="{StaticResource FieldLabel}" Text="Between account logins"/>
+                                                <StackPanel Orientation="Horizontal" Height="40">
+                                                    <TextBox Style="{StaticResource Num}" Margin="0,0,8,0" Height="40" Text="{Binding Config.LoginDelaySec, UpdateSourceTrigger=PropertyChanged}"/>
+                                                    <TextBlock Style="{StaticResource Inline}" Text="seconds"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Version" Margin="0,16,0,6"/>
+                                        <Border Style="{StaticResource SegmentBox}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton Style="{StaticResource Segment}" GroupName="ver" Content="Auto" IsChecked="{Binding Config.Version, Converter={StaticResource Eq}, ConverterParameter=auto}"
+                                                             ToolTip="Asks the server which version it runs and uses it; a server that names an older version (ViaVersion) gets 26.1."/>
+                                                <RadioButton Style="{StaticResource Segment}" GroupName="ver" Content="26.1" IsChecked="{Binding Config.Version, Converter={StaticResource Eq}, ConverterParameter=26.1}"/>
+                                                <RadioButton Style="{StaticResource Segment}" GroupName="ver" Content="1.21.11" IsChecked="{Binding Config.Version, Converter={StaticResource Eq}, ConverterParameter=1.21.11}"/>
+                                                <RadioButton Style="{StaticResource Segment}" GroupName="ver" Content="1.21.10" IsChecked="{Binding Config.Version, Converter={StaticResource Eq}, ConverterParameter=1.21.10}"/>
+                                                <RadioButton Style="{StaticResource Segment}" GroupName="ver" Content="1.21.9" IsChecked="{Binding Config.Version, Converter={StaticResource Eq}, ConverterParameter=1.21.9}"/>
+                                                <RadioButton Style="{StaticResource Segment}" GroupName="ver" Content="1.21.8" IsChecked="{Binding Config.Version, Converter={StaticResource Eq}, ConverterParameter=1.21.8}"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Hostname to send (optional)" Margin="0,16,0,6"/>
+                                        <TextBox Style="{StaticResource Field}" Tag="Leave empty: sends the address above. Fill in only for servers that expect their own domain." Text="{Binding Config.FakeHost, UpdateSourceTrigger=PropertyChanged}"/>
+
+                                        <DockPanel Margin="0,14,0,0">
+                                            <Button DockPanel.Dock="Left" Style="{StaticResource Ghost}" Command="{Binding CheckServerCommand}" VerticalAlignment="Top" Padding="12,7">
+                                                <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE9D9;" FontSize="13" Margin="0,0,8,0"/><TextBlock Text="Check server"/></StackPanel>
+                                            </Button>
+                                            <TextBlock Text="{Binding ServerInfo}" Style="{StaticResource Sub}" Margin="14,0,0,0" VerticalAlignment="Center"/>
+                                        </DockPanel>
+
+                                        <Border Style="{StaticResource Rule}" Margin="0,18,0,18"/>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource DangerOutline}" Command="{Binding DisconnectAllCommand}" Padding="16,10">
+                                                <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE71A;" FontSize="12" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,8,0"/><TextBlock Text="Disconnect all"/></StackPanel>
+                                            </Button>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button Style="{StaticResource GradButton}" Command="{Binding ConnectCommand}" Padding="24,11" MinWidth="200">
+                                                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE768;" FontSize="13" Foreground="White" Margin="0,0,10,0"/><TextBlock Text="{Binding ConnectLabel}"/></StackPanel>
+                                                </Button>
+                                                <Button Style="{StaticResource Ghost}" Command="{Binding DisconnectCommand}" Padding="18,10" Margin="10,0,0,0">
+                                                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7E8;" FontSize="12" Margin="0,0,8,0"/><TextBlock Text="{Binding DisconnectLabel}"/></StackPanel>
+                                                </Button>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Gap}"/>
+                                <Border Style="{StaticResource Panel}">
+                                    <StackPanel>
+                                        <ContentControl ContentTemplate="{StaticResource SectionHead}">
+                                            <ContentControl.Content>
+                                                <x:Array Type="{x:Type sys:String}">
+                                                    <sys:String>&#xE823;</sys:String>
+                                                    <sys:String>While online</sys:String>
+                                                    <sys:String>What each account does while it waits on the server</sys:String>
+                                                </x:Array>
+                                            </ContentControl.Content>
+                                        </ContentControl>
+
+                                        <CheckBox x:Name="AntiAfkBox" Style="{StaticResource Switch}" Content="Anti-AFK" Tag="Small actions at random times, so the server does not see an idle player" IsChecked="{Binding Config.AntiAfk.Enabled}"/>
+                                        <StackPanel Margin="0,6,0,8" Visibility="{Binding IsChecked, ElementName=AntiAfkBox, Converter={StaticResource Show}}">
+                                            <WrapPanel>
+                                                <CheckBox Style="{StaticResource PillCheck}" Content="Look around" IsChecked="{Binding Config.AntiAfk.Look}"/>
+                                                <CheckBox Style="{StaticResource PillCheck}" Content="Swing arm" IsChecked="{Binding Config.AntiAfk.Swing}"/>
+                                                <CheckBox Style="{StaticResource PillCheck}" Content="Jump in place" IsChecked="{Binding Config.AntiAfk.Jump}"/>
+                                                <CheckBox Style="{StaticResource PillCheck}" Content="Crouch for a moment" IsChecked="{Binding Config.AntiAfk.Crouch}"/>
+                                            </WrapPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                <TextBlock Style="{StaticResource Inline}" Text="One action every"/>
+                                                <TextBox Style="{StaticResource Num}" Text="{Binding Config.AntiAfk.MinSec, UpdateSourceTrigger=PropertyChanged}"/>
+                                                <TextBlock Style="{StaticResource Inline}" Text="to"/>
+                                                <TextBox Style="{StaticResource Num}" Text="{Binding Config.AntiAfk.MaxSec, UpdateSourceTrigger=PropertyChanged}"/>
+                                                <TextBlock Style="{StaticResource Inline}" Text="seconds"/>
+                                            </StackPanel>
+                                        </StackPanel>
+
+                                        <Border Style="{StaticResource Rule}" Margin="0,4"/>
+                                        <CheckBox Style="{StaticResource Switch}" Content="Hold sneak" IsChecked="{Binding Config.Sneak}"/>
+                                        <CheckBox Style="{StaticResource Switch}" Content="Respawn after dying" IsChecked="{Binding Config.Respawn}"/>
+                                        <CheckBox Style="{StaticResource Switch}" Content="Accept server resource packs" Tag="Says yes without downloading them; some servers kick a no" IsChecked="{Binding Config.AcceptResourcePacks}"/>
+                                        <Border Style="{StaticResource Rule}" Margin="0,4,0,10"/>
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <TextBox Style="{StaticResource Num}" Margin="0,0,8,0" Text="{Binding Config.ViewDistance, UpdateSourceTrigger=PropertyChanged}"/>
+                                                <TextBlock Style="{StaticResource Inline}" Text="chunks"/>
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="View distance" FontSize="13.5"/>
+                                                <TextBlock Text="2 asks the server for the least data; applies on the next connect" FontSize="12" Foreground="{StaticResource TextFaint}" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Gap}"/>
+                                <Border Style="{StaticResource Panel}">
+                                    <StackPanel>
+                                        <ContentControl ContentTemplate="{StaticResource SectionHead}">
+                                            <ContentControl.Content>
+                                                <x:Array Type="{x:Type sys:String}">
+                                                    <sys:String>&#xE72C;</sys:String>
+                                                    <sys:String>Reconnect</sys:String>
+                                                    <sys:String>Accounts come back one at a time, the login delay apart</sys:String>
+                                                </x:Array>
+                                            </ContentControl.Content>
+                                        </ContentControl>
+                                        <CheckBox x:Name="ReconnectBox" Style="{StaticResource Switch}" Content="Reconnect when kicked or disconnected" IsChecked="{Binding Config.Reconnect.Enabled}"/>
+                                        <StackPanel Margin="0,8,0,0" Visibility="{Binding IsChecked, ElementName=ReconnectBox, Converter={StaticResource Show}}">
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                                <TextBlock Style="{StaticResource Inline}" Text="Wait"/>
+                                                <TextBox Style="{StaticResource Num}" Text="{Binding Config.Reconnect.DelaySec, UpdateSourceTrigger=PropertyChanged}"/>
+                                                <TextBlock Style="{StaticResource Inline}" Text="seconds first, a little longer each time it fails again"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <TextBlock Style="{StaticResource Inline}" Text="Give up after"/>
+                                                <TextBox Style="{StaticResource Num}" Text="{Binding Config.Reconnect.MaxTries, UpdateSourceTrigger=PropertyChanged}"/>
+                                                <TextBlock Style="{StaticResource Inline}" Text="tries in a row   (0 = never give up)"/>
+                                            </StackPanel>
+                                            <CheckBox Style="{StaticResource Switch}" Content="Stop when the kick message says banned" IsChecked="{Binding Config.Reconnect.StopOnBan}"/>
+                                            <TextBlock Style="{StaticResource Sub}" Foreground="{StaticResource TextFaint}" FontSize="12" Margin="0,4,0,0"
+                                                       Text="It never comes back after &quot;logged in from another location&quot; (you are playing on that account), &quot;not whitelisted&quot; or a wrong version."/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Gap}"/>
+                                <Border Style="{StaticResource Panel}">
+                                    <StackPanel>
+                                        <ContentControl ContentTemplate="{StaticResource SectionHead}">
+                                            <ContentControl.Content>
+                                                <x:Array Type="{x:Type sys:String}">
+                                                    <sys:String>&#xE756;</sys:String>
+                                                    <sys:String>Commands</sys:String>
+                                                    <sys:String>One per line. A line starting with / is a command; anything else is said in chat.</sys:String>
+                                                </x:Array>
+                                            </ContentControl.Content>
+                                        </ContentControl>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="16"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource FieldLabel}" Text="After joining"/>
+                                                <TextBox Style="{StaticResource Editor}" Height="96" Tag="/server survival&#x0a;/afk" Text="{Binding Config.JoinCommands, UpdateSourceTrigger=PropertyChanged}"/>
+                                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                    <TextBox Style="{StaticResource Num}" Margin="0,0,8,0" Text="{Binding Config.JoinCommandDelaySec, UpdateSourceTrigger=PropertyChanged}"/>
+                                                    <TextBlock Style="{StaticResource Inline}" Text="seconds before each"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Style="{StaticResource FieldLabel}" Text="After being moved to another world or server"/>
+                                                <TextBox Style="{StaticResource Editor}" Height="96" Tag="/join armiespvp" Text="{Binding Config.WorldCommands, UpdateSourceTrigger=PropertyChanged}"/>
+                                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                    <TextBox Style="{StaticResource Num}" Margin="0,0,8,0" Text="{Binding Config.WorldCommandDelaySec, UpdateSourceTrigger=PropertyChanged}"/>
+                                                    <TextBlock Style="{StaticResource Inline}" Text="seconds before each"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock Style="{StaticResource Sub}" Foreground="{StaticResource TextFaint}" FontSize="12" Margin="0,12,0,0"
+                                                   Text="A move is a new world, or a lobby or proxy sending the account somewhere else (for example back to the hub after a restart); a respawn after dying is not."/>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Gap}"/>
+                                <Border Style="{StaticResource Panel}">
+                                    <StackPanel>
+                                        <ContentControl ContentTemplate="{StaticResource SectionHead}">
+                                            <ContentControl.Content>
+                                                <x:Array Type="{x:Type sys:String}">
+                                                    <sys:String>&#xE713;</sys:String>
+                                                    <sys:String>This app</sys:String>
+                                                    <sys:String>How the window behaves</sys:String>
+                                                </x:Array>
+                                            </ContentControl.Content>
+                                        </ContentControl>
+                                        <CheckBox Style="{StaticResource Switch}" Content="Keep running in the tray" Tag="When the window is closed while accounts are online" IsChecked="{Binding Config.CloseToTray}"/>
+                                        <CheckBox Style="{StaticResource Switch}" Content="Reconnect on start" Tag="When the app opens, bring back the accounts that were online when it closed" IsChecked="{Binding Config.ResumeOnStart}"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource AccountPicks}"/>
+                    </Grid>
+
+                    <!-- ===== Chat ======================================================================== -->
+                    <Grid Grid.Row="1" Visibility="{Binding Page, Converter={StaticResource Match}, ConverterParameter=chat}" Margin="28,22,22,18">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="22"/>
+                            <ColumnDefinition Width="340"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <DockPanel Margin="0,0,0,16">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Bottom">
+                                    <Border Style="{StaticResource SegmentBox}" Margin="0,0,10,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton Style="{StaticResource Segment}" GroupName="chatfilter" Content="All accounts" IsChecked="{Binding ChatCheckedOnly, Converter={StaticResource Not}}"/>
+                                            <RadioButton Style="{StaticResource Segment}" GroupName="chatfilter" Content="Ticked accounts" IsChecked="{Binding ChatCheckedOnly}"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Button Style="{StaticResource IconButton}" Content="&#xE74D;" Tag="danger" Command="{Binding ClearChatCommand}" ToolTip="Clear the chat" Width="36" Height="36"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource H1}" Text="Chat" FontSize="26"/>
+                                    <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,0" Text="A line that several accounts saw is shown once, with how many saw it."/>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <!-- The log, with the message box joined to its foot. -->
+                            <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0" CornerRadius="12">
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="10">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource GradButton}" Command="{Binding SendCommand}" Padding="18,0" Height="40" Margin="10,0,0,0"
+                                                    IsDefault="{Binding IsKeyboardFocusWithin, ElementName=ChatInputBox}">
+                                                <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE724;" FontSize="13" Foreground="White" Margin="0,0,8,0"/><TextBlock Text="Send"/></StackPanel>
+                                            </Button>
+                                            <TextBox x:Name="ChatInputBox" Style="{StaticResource Field}" Height="40" Tag="Message or /command, sent from the ticked accounts that are online" Text="{Binding ChatInput, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </DockPanel>
+                                    </Border>
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="{Binding Chat.Count, Converter={StaticResource Show}, ConverterParameter=not}">
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE8BD;" FontSize="30" Foreground="{StaticResource LineStrong}" HorizontalAlignment="Center"/>
+                                            <TextBlock Style="{StaticResource Sub}" Margin="0,10,0,0" Text="Nothing yet. Chat from online accounts shows here."/>
+                                        </StackPanel>
+                                        <ListBox x:Name="ChatList" ItemsSource="{Binding ChatView}" Background="Transparent" BorderThickness="0" Padding="8,10"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                                 VirtualizingPanel.ScrollUnit="Pixel" FocusVisualStyle="{x:Null}">
+                                            <ListBox.ItemContainerStyle>
+                                                <Style TargetType="ListBoxItem">
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="ListBoxItem">
+                                                                <Border x:Name="b" Background="Transparent" CornerRadius="6"><ContentPresenter/></Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Surface2}"/></Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </Style>
+                                            </ListBox.ItemContainerStyle>
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:ChatLine}">
+                                                    <Grid Margin="10,3">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="66"/>
+                                                            <ColumnDefinition Width="140"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="{Binding Time}" FontFamily="{StaticResource Mono}" FontSize="11.5" Foreground="{StaticResource TextFaint}" Margin="0,2,0,0"/>
+                                                        <TextBlock Grid.Column="1" Text="{Binding WhoLabel}" FontSize="12.5" FontWeight="SemiBold" Foreground="{Binding WhoBrush}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+                                                        <TextBox Grid.Column="2" Text="{Binding Text, Mode=OneWay}" Foreground="{Binding Brush}" IsReadOnly="True" TextWrapping="Wrap"
+                                                                 Background="Transparent" BorderThickness="0" Padding="0" SelectionBrush="{StaticResource Accent}" FontSize="13"/>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </Grid>
+                                </DockPanel>
+                            </Border>
+
+                            <Border Grid.Row="2" Style="{StaticResource Panel}" Margin="0,16,0,0" Padding="20,16">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="18"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
+                                            <Border Style="{StaticResource SectionIcon}" Width="28" Height="28" CornerRadius="8" Margin="0,0,10,0">
+                                                <TextBlock Style="{StaticResource SectionGlyph}" Text="&#xE8EE;" FontSize="13"/>
+                                            </Border>
+                                            <TextBlock Style="{StaticResource H2}" Text="Repeat" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBox Style="{StaticResource Editor}" Height="74" Tag="One message or /command per line; each account goes through them in turn" Text="{Binding Config.RepeatMessages, UpdateSourceTrigger=PropertyChanged}"/>
+                                    </DockPanel>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Bottom">
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                            <TextBlock Style="{StaticResource Inline}" Text="Every"/>
+                                            <TextBox Style="{StaticResource Num}" Text="{Binding Config.RepeatIntervalSec, UpdateSourceTrigger=PropertyChanged}"/>
+                                            <TextBlock Style="{StaticResource Inline}" Text="seconds"/>
+                                        </StackPanel>
+                                        <Border Style="{StaticResource SegmentBox}" Margin="0,0,0,10">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton Style="{StaticResource Segment}" GroupName="order" Content="In order" IsChecked="{Binding Config.RepeatRandom, Converter={StaticResource Not}}"/>
+                                                <RadioButton Style="{StaticResource Segment}" GroupName="order" Content="Random" IsChecked="{Binding Config.RepeatRandom}"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Button Style="{StaticResource GradButton}" Content="{Binding RepeatLabel}" Command="{Binding RepeatCommand}" Padding="18,9"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </Grid>
+
+                        <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource AccountPicks}"/>
+                    </Grid>
+
+                    <!-- ===== Accounts ==================================================================== -->
+                    <ScrollViewer Grid.Row="1" Visibility="{Binding Page, Converter={StaticResource Match}, ConverterParameter=accounts}" VerticalScrollBarVisibility="Auto" Padding="28,22,22,18">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource H1}" Text="Accounts" FontSize="26"/>
+                            <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,18" Text="{Binding AccountsSummary}"/>
+
+                            <!-- The two ways to add an account, side by side. -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource Panel}">
+                                    <DockPanel>
+                                        <Border Style="{StaticResource SectionIcon}" VerticalAlignment="Top">
+                                            <TextBlock Style="{StaticResource SectionGlyph}" Text="&#xE77B;"/>
+                                        </Border>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource H2}" Text="Microsoft account"/>
+                                            <TextBlock Style="{StaticResource Sub}" FontSize="12" Foreground="{StaticResource TextFaint}" Margin="0,2,0,12" Text="Signs in on Microsoft's own page; this app never sees a password."/>
+                                            <Button Style="{StaticResource GradButton}" Command="{Binding AddMicrosoftCommand}" Padding="16,9" HorizontalAlignment="Left">
+                                                <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="12" Foreground="White" Margin="0,0,8,0"/><TextBlock Text="Add Microsoft account"/></StackPanel>
+                                            </Button>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <Border Grid.Column="2" Style="{StaticResource Panel}">
+                                    <DockPanel>
+                                        <Border Style="{StaticResource SectionIcon}" VerticalAlignment="Top" Background="{StaticResource NeutralSoft}">
+                                            <TextBlock Style="{StaticResource SectionGlyph}" Text="&#xE8FA;" Foreground="{StaticResource TextSub}"/>
+                                        </Border>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource H2}" Text="Offline account"/>
+                                            <TextBlock Style="{StaticResource Sub}" FontSize="12" Foreground="{StaticResource TextFaint}" Margin="0,2,0,12" Text="For cracked (offline-mode) servers only."/>
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Add" Command="{Binding AddOfflineCommand}" Margin="10,0,0,0" Padding="18,0" Height="36"/>
+                                                <TextBox Style="{StaticResource Field}" Tag="Name, 3 to 16 letters, digits or _" Text="{Binding NewOfflineName, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- Microsoft's device sign-in: the code goes into Microsoft's own page; this app never sees a password. -->
+                            <Border Margin="0,16,0,0" Background="{StaticResource AccentSoft}" BorderBrush="{StaticResource Accent}" BorderThickness="1" CornerRadius="12" Padding="22,18"
+                                    Visibility="{Binding CodeVisible, Converter={StaticResource Show}}">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Hide" Command="{Binding CloseCodeCommand}" VerticalAlignment="Top"/>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource H2}"><Run Text="Sign in "/><Run Text="{Binding CodeFor, Mode=OneWay}"/></TextBlock>
+                                        <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,12" Foreground="{StaticResource Text}">
+                                            On Microsoft's page (it opened in your browser), enter this code and sign in with the account that owns Minecraft. The code is already copied.
+                                        </TextBlock>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border Background="{StaticResource Bg}" CornerRadius="8" Padding="16,6" Margin="0,0,16,0">
+                                                <TextBlock Text="{Binding Code}" FontFamily="{StaticResource Mono}" FontSize="28" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <Button Style="{StaticResource Ghost}" Content="Copy code" Command="{Binding CopyCodeCommand}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <Button Style="{StaticResource Ghost}" Content="Open the page" Command="{Binding OpenCodePageCommand}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Style="{StaticResource Sub}" Margin="0,12,0,0" Foreground="{StaticResource TextSub}" Text="{Binding CodeUrl}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource Card}" Padding="6" Margin="0,16,0,0" CornerRadius="12">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Sub}" Margin="16" Text="No accounts yet. Add a Microsoft account above; it stays signed in on this PC."
+                                               Visibility="{Binding HasNoAccounts, Converter={StaticResource Show}}"/>
+                                    <ItemsControl ItemsSource="{Binding Accounts}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:AccountVm}">
+                                                <Border x:Name="row" Background="Transparent" CornerRadius="9" Padding="14,12" Margin="0,1">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="220"/>
+                                                            <ColumnDefinition Width="130"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Avatar}" Tag="40" Margin="0,0,14,0" VerticalAlignment="Center"/>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                                <Border Style="{StaticResource Tag}"><TextBlock Style="{StaticResource TagText}" Text="{Binding TypeShort}"/></Border>
+                                                                <Border Style="{StaticResource Tag}" Visibility="{Binding Version, Converter={StaticResource Show}}"><TextBlock Style="{StaticResource TagText}" Text="{Binding Version}"/></Border>
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                        <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource StateBadge}" VerticalAlignment="Center"/>
+                                                        <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                            <TextBlock Text="{Binding Detail}" Foreground="{StaticResource TextSub}" TextWrapping="Wrap" Margin="0,0,0,4" Visibility="{Binding Detail, Converter={StaticResource Show}}"/>
+                                                            <WrapPanel Visibility="{Binding Where, Converter={StaticResource Show}}">
+                                                                <Border Style="{StaticResource Tag}" Visibility="{Binding World, Converter={StaticResource Show}}">
+                                                                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE909;" FontSize="10.5" Foreground="{StaticResource TextFaint}" Margin="0,0,5,0"/><TextBlock Style="{StaticResource TagText}" Text="{Binding World}"/></StackPanel>
+                                                                </Border>
+                                                                <Border Style="{StaticResource Tag}" Background="{StaticResource HighSoft}" Visibility="{Binding Health, Converter={StaticResource Show}}">
+                                                                    <StackPanel Orientation="Horizontal"><TextBlock Text="♥" FontSize="11" Foreground="{StaticResource High}" Margin="0,0,5,0"/><TextBlock Style="{StaticResource TagText}" Foreground="#FFB3B3" Text="{Binding Health}"/></StackPanel>
+                                                                </Border>
+                                                                <Border Style="{StaticResource Tag}" Background="{StaticResource MediumSoft}" Visibility="{Binding Food, Converter={StaticResource Show}}">
+                                                                    <TextBlock Style="{StaticResource TagText}" Foreground="#FFD699"><Run Text="Food "/><Run Text="{Binding Food, Mode=OneWay}"/></TextBlock>
+                                                                </Border>
+                                                                <Border Style="{StaticResource Tag}" Visibility="{Binding Coords, Converter={StaticResource Show}}">
+                                                                    <TextBlock Style="{StaticResource TagText}" FontFamily="{StaticResource Mono}" FontSize="11" Text="{Binding Coords}"/>
+                                                                </Border>
+                                                            </WrapPanel>
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Button Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="Sign in again" Margin="0,0,6,0"
+                                                                    Command="{Binding DataContext.SignInAgainCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                                                    Visibility="{Binding IsOffline, Converter={StaticResource Show}, ConverterParameter=not}"/>
+                                                            <Button Style="{StaticResource IconButton}" Content="&#xE74D;" Tag="danger" ToolTip="Remove this account"
+                                                                    Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                                <DataTemplate.Triggers>
+                                                    <Trigger SourceName="row" Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="row" Property="Background" Value="{StaticResource Surface2}"/>
+                                                    </Trigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" Margin="4,14,0,0">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE72E;" FontSize="12" Foreground="{StaticResource TextFaint}" Margin="0,0,8,0"/>
+                                <TextBlock Style="{StaticResource Sub}" Foreground="{StaticResource TextFaint}"
+                                           Text="Sign-ins are kept in %APPDATA%\AfkClient, encrypted so only your Windows account on this PC can read them."/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- A short note about what just happened. -->
+                    <Border Grid.Row="2" Background="{StaticResource Surface2}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="28,10"
+                            Visibility="{Binding Notice, Converter={StaticResource Show}}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Dismiss" Click="DismissNotice_Click"/>
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE946;" FontSize="13" Foreground="{StaticResource Info}" Margin="0,0,10,0"/>
+                            <TextBlock Text="{Binding Notice}" Foreground="{StaticResource TextSub}" TextWrapping="Wrap"/>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

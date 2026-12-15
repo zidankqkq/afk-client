@@ -1,0 +1,1 @@
+{"name":"afk-client-engine","version":"0.1.0","private":true,"main":"engine.js","dependencies":{"minecraft-protocol":"1.68.0","prismarine-auth":"3.1.1"}}

@@ -1,0 +1,81 @@
+# Builds AFK Client on GitHub's servers and attaches it to a release. Push a tag like v1.0.0 to run it.
+# The zip comes with a signed build-provenance attestation:  gh attestation verify AfkClient-<version>.zip --repo <owner>/<repository>
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+env:
+  NODE_VERSION: '26.15.0'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Portable Node.js
+        # The Node.js that ships inside the zip, checked against the hash list nodejs.org publishes for it.
+        shell: pwsh
+        run: |
+          $v = $env:NODE_VERSION
+          $name = "node-v$v-win-x64"
+          Invoke-WebRequest "https://nodejs.org/dist/v$v/$name.zip" -OutFile "$env:RUNNER_TEMP\node.zip"
+          Invoke-WebRequest "https://nodejs.org/dist/v$v/SHASUMS256.txt" -OutFile "$env:RUNNER_TEMP\SHASUMS256.txt"
+          $want = (Select-String -Path "$env:RUNNER_TEMP\SHASUMS256.txt" -Pattern "  $name.zip$").Line.Split(' ')[0]
+          $got = (Get-FileHash "$env:RUNNER_TEMP\node.zip" -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $want) { throw "Node.js download does not match its published hash ($got, expected $want)" }
+          Expand-Archive "$env:RUNNER_TEMP\node.zip" "$env:RUNNER_TEMP\node"
+          New-Item -ItemType Directory -Force third_party | Out-Null
+          Move-Item "$env:RUNNER_TEMP\node\$name" third_party\node
+
+      - name: Engine libraries
+        # Exactly the versions in package-lock.json.
+        shell: pwsh
+        working-directory: src/AfkClient.Engine
+        run: |
+          $env:PATH = "$env:GITHUB_WORKSPACE\third_party\node;$env:PATH"
+          npm ci --no-audit --no-fund
+
+      - name: Test and publish
+        # publish.ps1 runs the engine, chat and reconnect tests and stops there if a check fails.
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          ./publish.ps1 -Version $version -Out publish\AfkClient
+          Compress-Archive -Path publish\AfkClient -DestinationPath "publish\AfkClient-$version.zip"
+          "$((Get-FileHash "publish\AfkClient-$version.zip" -Algorithm SHA256).Hash.ToLower())  AfkClient-$version.zip" | Out-File publish\SHA256SUMS.txt -Encoding ascii
+          Get-Content publish\SHA256SUMS.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: publish/AfkClient-*.zip
+
+      - name: Remove an earlier release of this tag
+        # A tag that is pushed again replaces its release. Without this the earlier files would stay beside the new ones.
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete "${{ github.ref_name }}" --yes 2>$null
+          exit 0
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            publish/AfkClient-*.zip
+            publish/SHA256SUMS.txt
+          generate_release_notes: true

@@ -1,0 +1,8 @@
+bin/
+obj/
+dist/
+publish/
+third_party/
+node_modules/
+*.user
+.vs/
