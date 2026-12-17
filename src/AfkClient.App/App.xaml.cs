@@ -17,7 +17,7 @@ public partial class App : Application
 
         string? snapshot = null, page = null;
         bool noEngine = false, minimized = false, resume = false;
-        double wait = 4;
+        double wait = 4, width = 1320;
         for (int i = 0; i < e.Args.Length; i++)
         {
             switch (e.Args[i])
@@ -27,6 +27,7 @@ public partial class App : Application
                 case "--no-engine": noEngine = true; break;
                 case "--minimized": minimized = true; break;   // open minimized, without taking focus from what is in front
                 case "--resume": resume = true; break;         // reconnect the accounts that were online when it last closed
+                case "--width" when i + 1 < e.Args.Length: width = double.Parse(e.Args[++i], System.Globalization.CultureInfo.InvariantCulture); break; // snapshot window width
                 case "--wait" when i + 1 < e.Args.Length: wait = double.Parse(e.Args[++i], System.Globalization.CultureInfo.InvariantCulture); break; // seconds before the snapshot
             }
         }
@@ -58,6 +59,10 @@ public partial class App : Application
 
         var model = new MainViewModel();
         if (page != null) model.Page = page;
+        // Snapshot pages that show the panels which otherwise need a click or a sign-in to appear.
+        if (snapshot != null && page == "add") { model.Page = "accounts"; model.AddOpen = true; }
+        if (snapshot != null && page == "code") { model.Page = "accounts"; model.Code = "AB12-CD34"; model.CodeFor = "the new account"; model.CodeUrl = "https://www.microsoft.com/link"; model.CodeVisible = true; }
+        if (snapshot != null && page == "inventory") model.Page = "accounts"; // the first account's items are opened just before the picture
         model.ResumeOnce = resume;
         var window = new MainWindow(model);
         if (minimized)
@@ -68,7 +73,7 @@ public partial class App : Application
         if (snapshot != null)
         {
             window.WindowStartupLocation = WindowStartupLocation.Manual;
-            window.Left = -20000; window.Top = 0; window.Width = 1320; window.Height = 860;
+            window.Left = -20000; window.Top = 0; window.Width = width; window.Height = 880;
             window.ShowInTaskbar = false;
         }
         window.Show();
@@ -81,6 +86,7 @@ public partial class App : Application
             timer.Tick += (_, _) =>
             {
                 timer.Stop();
+                if (page == "inventory" && model.Accounts.FirstOrDefault(a => a.HasInventory) is { } first) model.ToggleInventoryCommand.Execute(first);
                 window.UpdateLayout();
                 var root = (FrameworkElement)window.Content;
                 var dpi = VisualTreeHelper.GetDpi(window);

@@ -53,6 +53,12 @@ server.on('playerJoin', (client) => {
       client.write('update_health', { health: 20, food: 20, foodSaturation: 5 })
       tp(2)
     })
+    // An inventory for Drop all: main slot 9, hotbar 36, offhand 45 and a chestplate in slot 6 (worn, must stay),
+    // then hotbar 1 (window slot 37) filled through the inventory-numbered packet, then a server menu left open.
+    const stack = { itemCount: 16, itemId: 1, addedComponentCount: 0, removedComponentCount: 0, components: [], removeComponents: [] }
+    at(3500, () => client.write('window_items', { windowId: 0, stateId: 5, items: Array.from({ length: 46 }, (_, s) => [6, 9, 36, 45].includes(s) ? stack : { itemCount: 0 }), carriedItem: { itemCount: 0 } }))
+    at(3600, () => client.write('set_player_inventory', { slotId: 1, contents: stack }))
+    at(3700, () => client.write('open_window', { windowId: 3, inventoryType: 2, windowTitle: nbtText('Menu') }))
     at(9000, () => { client.write('respawn', { worldState: { ...worldState, name: 'minecraft:the_nether' }, copyMetadata: 0 }); tp(3, 70) })
     at(16000, () => client.write('kick_disconnect', { reason: nbtText('Test kick') }))
     at(16100, () => client.end('Test kick'))
@@ -105,6 +111,7 @@ setTimeout(() => cmd({ t: 'say', ids: ['acc1'], text: 'hi there' }), 6000)
 setTimeout(() => cmd({ t: 'repeat', job: 'j1', ids: ['acc1'], messages: ['/r1', '/r2'], intervalSec: 1 }), 7000)
 setTimeout(() => cmd({ t: 'repeatStop', job: 'j1' }), 8600)
 setTimeout(() => cmd({ t: 'settings', ids: ['acc1'], settings: { ...settings, sneak: true } }), 11000)
+setTimeout(() => cmd({ t: 'dropAll', ids: ['acc1'] }), 12500)
 
 setTimeout(finish, 32000)
 
@@ -145,6 +152,20 @@ function finish () {
   check('reconnected after a kick', seen.conns.length >= 2 && statuses.some(s => s.state === 'reconnecting' && /Test kick/.test(s.detail)), statuses.map(s => s.state).join(','))
   check('stopped on ban, no third connection', seen.conns.length === 2 && statuses.at(-1)?.state === 'stopped' && /Banned/.test(statuses.at(-1)?.detail), statuses.at(-1)?.detail)
   check('second connection worked too', (c2.teleport_confirm ?? []).length >= 1)
+  const clicks = (c1.window_click ?? []).map(p => p.data)
+  const closeAt = (c1.close_window ?? []).find(p => p.data.windowId === 3)?.at
+  check('inventory followed (4 stacks outside the armour)', events.some(e => e.t === 'info' && e.items === 4), events.filter(e => e.t === 'info' && 'items' in e).map(e => e.items).join(','))
+  check('drop all threw slots 9, 36, 37, 45 and left the armour', clicks.map(c => c.slot).sort((a, b) => a - b).join(',') === '9,36,37,45', clicks.map(c => c.slot).join(','))
+  check('drop clicks are whole-stack throws on window 0', clicks.length > 0 && clicks.every(c => c.windowId === 0 && c.mode === 4 && c.mouseButton === 1 && c.stateId === 5 && c.changedSlots.length === 1 && c.changedSlots[0].location === c.slot && c.changedSlots[0].item == null && c.cursorItem == null), JSON.stringify(clicks[0]))
+  check('open server menu closed before the first throw', closeAt != null && closeAt <= (c1.window_click?.[0]?.at ?? 0))
+  check('drop clicks spaced out, not all at once', (c1.window_click ?? []).length === 4 && c1.window_click.at(-1).at - c1.window_click[0].at >= 250, (c1.window_click ?? []).map(p => p.at).join(','))
+  const invs = events.filter(e => e.t === 'inventory' && e.id === 'acc1')
+  const full = invs.find(e => e.slots.length === 5)
+  const stone = md.items[1].displayName
+  check('inventory sent with item names (armour, hotbar, offhand)', full && full.slots.map(s => s[0]).join(',') === '6,9,36,37,45' && full.slots.every(s => s[1] === stone && s[2] === 16), JSON.stringify(full ?? invs.at(-1)))
+  check('inventory after the drop lists only the armour', invs.some(e => e.slots.length === 1 && e.slots[0][0] === 6), JSON.stringify(invs.at(-1)))
+  check('stack count back to 0 after the drop', events.filter(e => e.t === 'info' && 'items' in e).at(-1)?.items === 0, events.filter(e => e.t === 'info' && 'items' in e).map(e => e.items).join(','))
+  check('drop result shown in chat', events.some(e => e.t === 'chat' && e.text === '[drop all] dropped 4 stacks'))
   check('disconnect recorded with its reason', events.some(e => e.t === 'chat' && e.kind === 'event' && /^\[disconnected after .*online\] Test kick/.test(e.text)), events.filter(e => e.kind === 'event').map(e => e.text).join(' | '))
 
   const usage = events.filter(e => e.t === 'usage').at(-1)

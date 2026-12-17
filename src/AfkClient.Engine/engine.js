@@ -169,6 +169,13 @@ class Manager {
         break
       }
 
+      case 'dropAll': {
+        let started = 0
+        for (const id of m.ids ?? []) if (this.bots.get(id)?.dropAll()) started++
+        if (!started) send({ t: 'notice', text: 'None of those accounts is online, so nothing was dropped.' })
+        break
+      }
+
       case 'repeat': return this.startRepeat(m)
       case 'repeatStop': return this.stopRepeat(m.job)
 

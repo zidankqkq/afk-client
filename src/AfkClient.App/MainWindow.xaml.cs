@@ -26,9 +26,14 @@ public partial class MainWindow : Window
         Closing += OnClosing;
 
         // Any edit in the settings is saved, and handed to the accounts already running.
-        SettingsArea.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => _model.SettingsEdited()));
-        SettingsArea.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler((_, _) => _model.SettingsEdited()));
-        SettingsArea.AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler((_, _) => _model.SettingsEdited()));
+        // (The server bar and the repeat lines are saved the same way.)
+        foreach (var area in new UIElement[] { SettingsArea, ServerArea, RepeatArea })
+        {
+            area.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => _model.SettingsEdited()));
+            area.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler((_, _) => _model.SettingsEdited()));
+            area.AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler((_, _) => _model.SettingsEdited()));
+            area.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler((_, _) => _model.SettingsEdited()));
+        }
 
         // New chat scrolls into view unless the list has been scrolled up to read something.
         _model.ChatAdded += _ => Dispatcher.BeginInvoke(ScrollChatIfAtEnd, DispatcherPriority.Background);
@@ -39,9 +44,55 @@ public partial class MainWindow : Window
         _model.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(MainViewModel.Notice) && _model.Notice != null) { _noticeTimer.Stop(); _noticeTimer.Start(); }
+            if (e.PropertyName is nameof(MainViewModel.OnlineCount) or nameof(MainViewModel.AccountsSummary)) ShowCountInTitle();
         };
 
         SetupTray();
+        PreviewKeyDown += OnShortcut;
+        AccountsPage.LayoutUpdated += (_, _) => FitTable();
+    }
+
+    // The account table takes the height the Accounts page has left once everything above it and the chat's least
+    // height are taken; past that it scrolls. So an open inventory, or many accounts, never pushes the chat away.
+    private void FitTable()
+    {
+        if (AccountsPage.ActualHeight <= 0) return;
+        double others = 0;
+        foreach (FrameworkElement child in AccountsPage.Children)
+        {
+            if (child == TableCard || child == ChatCard || child.Visibility != Visibility.Visible) continue;
+            others += child.ActualHeight + child.Margin.Top + child.Margin.Bottom;
+        }
+        double chrome = TableCard.ActualHeight - AccountTable.ActualHeight + TableCard.Margin.Top;
+        double room = AccountsPage.ActualHeight - others - chrome - ChatCard.MinHeight - ChatCard.Margin.Top;
+        double max = Math.Max(150, Math.Floor(room));
+        if (Math.Abs(AccountTable.MaxHeight - max) > 1) AccountTable.MaxHeight = max;
+    }
+
+    // Ctrl+1, 2, 3 open the pages; Ctrl+F finds in chat; Ctrl+D drops the ticked accounts' items (pressed twice);
+    // Escape leaves the chat search.
+    private void OnShortcut(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        var ctrl = (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) != 0;
+        if (ctrl && e.Key is System.Windows.Input.Key.D1 or System.Windows.Input.Key.NumPad1) { _model.Page = "accounts"; e.Handled = true; }
+        else if (ctrl && e.Key is System.Windows.Input.Key.D2 or System.Windows.Input.Key.NumPad2) { _model.Page = "disconnects"; e.Handled = true; }
+        else if (ctrl && e.Key is System.Windows.Input.Key.D3 or System.Windows.Input.Key.NumPad3) { _model.Page = "settings"; e.Handled = true; }
+        else if (ctrl && e.Key == System.Windows.Input.Key.D && !e.IsRepeat) { _model.Page = "accounts"; _model.DropTicked(); e.Handled = true; }
+        else if (ctrl && e.Key == System.Windows.Input.Key.F)
+        {
+            _model.Page = "accounts";
+            Dispatcher.BeginInvoke(() => { ChatSearchBox.Focus(); ChatSearchBox.SelectAll(); }, DispatcherPriority.Input);
+            e.Handled = true;
+        }
+        else if (e.Key == System.Windows.Input.Key.Escape && ChatSearchBox.IsKeyboardFocused) { _model.ChatSearch = ""; ChatInputBox.Focus(); e.Handled = true; }
+    }
+
+    // The taskbar and the tray icon say how many are online, so a glance is enough.
+    private void ShowCountInTitle()
+    {
+        int online = _model.OnlineCount, all = _model.Accounts.Count;
+        Title = online > 0 ? $"AFK Client · {online} online" : "AFK Client";
+        if (_tray != null) _tray.Text = all > 0 ? $"AFK Client: {online} of {all} online" : "AFK Client";
     }
 
     private ScrollViewer? _chatScroll;
@@ -124,27 +175,11 @@ public partial class MainWindow : Window
         catch { }
     }
 
+    // The app's own icon (app.ico) at the size the tray uses on this screen.
     private static Drawing.Icon MakeIcon()
     {
-        using var bmp = new Drawing.Bitmap(32, 32);
-        using (var g = Drawing.Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            g.TextRenderingHint = Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            using var path = new Drawing.Drawing2D.GraphicsPath();
-            const int r = 8;
-            path.AddArc(1, 1, r * 2, r * 2, 180, 90);
-            path.AddArc(31 - r * 2, 1, r * 2, r * 2, 270, 90);
-            path.AddArc(31 - r * 2, 31 - r * 2, r * 2, r * 2, 0, 90);
-            path.AddArc(1, 31 - r * 2, r * 2, r * 2, 90, 90);
-            path.CloseFigure();
-            using var fill = new Drawing.SolidBrush(Drawing.Color.FromArgb(0x7C, 0x6C, 0xFF));
-            g.FillPath(fill, path);
-            using var font = new Drawing.Font("Segoe UI", 15, Drawing.FontStyle.Bold, Drawing.GraphicsUnit.Pixel);
-            var size = g.MeasureString("A", font);
-            g.DrawString("A", font, Drawing.Brushes.White, (32 - size.Width) / 2 + 0.5f, (32 - size.Height) / 2 + 0.5f);
-        }
-        return Drawing.Icon.FromHandle(bmp.GetHicon());
+        using var stream = Application.GetResourceStream(new Uri("pack://application:,,,/app.ico")).Stream;
+        return new Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
     }
 
     // ---- window frame --------------------------------------------------------------------------------------------

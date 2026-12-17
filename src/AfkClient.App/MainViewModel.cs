@@ -26,6 +26,8 @@ public sealed class MainViewModel : Observable
     public bool ResumeOnce { get; set; }
     public ObservableCollection<AccountVm> Accounts { get; } = [];
     public ObservableCollection<ChatLine> Chat { get; } = [];
+    /// <summary>The newest disconnects first, from disconnects.log and then live.</summary>
+    public ObservableCollection<DisconnectVm> Disconnects { get; } = [];
     public ICollectionView ChatView { get; }
     public IReadOnlyList<string> Versions { get; } = ["auto", "26.1", "1.21.11", "1.21.10", "1.21.9", "1.21.8"];
 
@@ -35,12 +37,14 @@ public sealed class MainViewModel : Observable
         _tokens = Store.LoadTokens();
         foreach (var a in Config.Accounts) AddVm(new AccountVm(a));
 
+        Config.DisconnectsSeenAt ??= DateTime.Now; // the first run counts nothing from before as new
+        LoadDisconnects();
         ChatView = CollectionViewSource.GetDefaultView(Chat);
-        ChatView.Filter = o => o is ChatLine l && ShowLine(l);
+        ChatView.Filter = o => o is ChatLine l && ShowLine(l) && MatchesSearch(l);
 
         var ui = Application.Current.Dispatcher;
         _saveTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(600), DispatcherPriority.Background, (_, _) => { _saveTimer!.Stop(); SaveNow(); }, ui) { IsEnabled = false };
-        _countdownTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => { foreach (var a in Accounts) if (a.Counting) a.RefreshCountdown(); }, ui);
+        _countdownTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => { foreach (var a in Accounts) { if (a.Counting) a.RefreshCountdown(); a.RefreshUptime(); } }, ui);
         _applyTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(700), DispatcherPriority.Background, (_, _) => { _applyTimer!.Stop(); ApplySettingsToRunning(); }, ui) { IsEnabled = false };
 
         _engine = new EngineHost(ui);
@@ -64,6 +68,51 @@ public sealed class MainViewModel : Observable
         CopyCodeCommand = new Command(() => { if (Code != null) TrySetClipboard(Code); });
         OpenCodePageCommand = new Command(() => { if (CodeUrl != null) OpenUrl(CodeUrl); });
         CloseCodeCommand = new Command(() => { CodeVisible = false; });
+        ToggleAllCommand = new Command(() => { bool on = AllTicked != true; foreach (var a in Accounts) a.IsChecked = on; });
+        ToggleAddCommand = new Command(() => AddOpen = !AddOpen);
+        OpenSettingsCommand = new Command(() => Page = "settings");
+        ConnectOneCommand = new Command(p => { if (p is AccountVm a) ConnectList([a]); });
+        DisconnectOneCommand = new Command(p => { if (p is AccountVm a) Disconnect([a]); });
+        OpenLogCommand = new Command(OpenLog);
+        ClearDisconnectsCommand = new Command(() => { Disconnects.Clear(); Raise(nameof(HasDisconnects)); Raise(nameof(UnreadDisconnects)); });
+        ToggleInventoryCommand = new Command(p => { if (p is AccountVm a && a.HasInventory) { a.Expanded = !a.Expanded; Raise(nameof(AnyExpanded)); } });
+        DropOneCommand = new Command(p => { if (p is AccountVm a) DropOne(a); });
+        DropTickedCommand = new Command(DropTicked);
+        _disarmTimer = new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Normal, (_, _) => Disarm(), ui) { IsEnabled = false };
+    }
+
+    // ---- drop all items: the first click asks, a second within 3 seconds throws everything -----------------------
+
+    private readonly DispatcherTimer _disarmTimer;
+    public Command DropOneCommand { get; }
+    public Command DropTickedCommand { get; }
+
+    private bool _dropTickedArmed;
+    public bool DropTickedArmed { get => _dropTickedArmed; private set { if (Set(ref _dropTickedArmed, value)) Raise(nameof(DropLabel)); } }
+    public string DropLabel => DropTickedArmed ? $"Click again to drop ({Accounts.Count(a => a.IsChecked && a.IsOnline)})" : "Drop items";
+
+    private void DropOne(AccountVm a)
+    {
+        if (!a.IsOnline) return;
+        if (!a.DropArmed) { Disarm(); a.DropArmed = true; _disarmTimer.Start(); return; }
+        Disarm();
+        _engine.Send(new { t = "dropAll", ids = new[] { a.Id } });
+    }
+
+    public void DropTicked()
+    {
+        var ids = Accounts.Where(a => a.IsChecked && a.IsOnline).Select(a => a.Id).ToList();
+        if (ids.Count == 0) { Disarm(); Notice = "None of the ticked accounts is online, so nothing was dropped."; return; }
+        if (!DropTickedArmed) { Disarm(); DropTickedArmed = true; _disarmTimer.Start(); return; }
+        Disarm();
+        _engine.Send(new { t = "dropAll", ids });
+    }
+
+    private void Disarm()
+    {
+        _disarmTimer.Stop();
+        DropTickedArmed = false;
+        foreach (var a in Accounts) a.DropArmed = false;
     }
 
     public void StartEngine()
@@ -98,11 +147,36 @@ public sealed class MainViewModel : Observable
     public Command CopyCodeCommand { get; }
     public Command OpenCodePageCommand { get; }
     public Command CloseCodeCommand { get; }
+    public Command ToggleAllCommand { get; }
+    public Command ToggleAddCommand { get; }
+    public Command OpenSettingsCommand { get; }
+    public Command ConnectOneCommand { get; }
+    public Command DisconnectOneCommand { get; }
+    public Command OpenLogCommand { get; }
+    public Command ClearDisconnectsCommand { get; }
 
     // ---- what the window shows -----------------------------------------------------------------------------------
 
-    private string _page = "connect";
-    public string Page { get => _page; set => Set(ref _page, value); }
+    /// <summary>accounts (the home: server, the account table and chat), disconnects or settings.</summary>
+    private string _page = "accounts";
+    public string Page
+    {
+        get => _page;
+        set
+        {
+            var was = _page;
+            if (!Set(ref _page, value == "chat" ? "accounts" : value)) return;
+            // Opening the Disconnects page, and leaving it, marks everything on it as seen.
+            if (_page == "disconnects" || was == "disconnects") { Config.DisconnectsSeenAt = DateTime.Now; Raise(nameof(UnreadDisconnects)); SaveSoon(); }
+        }
+    }
+
+    public Command ToggleInventoryCommand { get; }
+    /// <summary>An inventory is open in the table, which then gets more height.</summary>
+    public bool AnyExpanded => Accounts.Any(a => a.Expanded);
+
+    /// <summary>Disconnect rows that changed since the Disconnects page was last open (counted on its tab).</summary>
+    public int UnreadDisconnects => Page == "disconnects" ? 0 : Disconnects.Count(d => d.At > (Config.DisconnectsSeenAt ?? DateTime.MinValue));
 
     private string? _engineProblem;
     public string? EngineProblem { get => _engineProblem; set => Set(ref _engineProblem, value); }
@@ -146,6 +220,36 @@ public sealed class MainViewModel : Observable
         }
     }
     public bool HasNoAccounts => Accounts.Count == 0;
+    public int OnlineCount => Accounts.Count(a => a.State == "online");
+
+    /// <summary>The box in the table's head: ticked when all are, empty when none are, filled in between.</summary>
+    public bool? AllTicked
+    {
+        get => Accounts.Count > 0 && Accounts.All(a => a.IsChecked) ? true : Accounts.Any(a => a.IsChecked) ? null : false;
+        set { bool on = value == true; foreach (var a in Accounts) a.IsChecked = on; Raise(); }
+    }
+
+    /// <summary>Who a message typed on the Chat page goes out from.</summary>
+    public string SendFromLabel
+    {
+        get
+        {
+            int n = Accounts.Count(a => a.IsChecked && a.State == "online");
+            return n switch { 0 => "No ticked account is online", 1 => "From 1 account", _ => $"From {n} accounts" };
+        }
+    }
+
+    private bool _addOpen;
+    /// <summary>The panel for adding an account is open on the Accounts page.</summary>
+    public bool AddOpen { get => _addOpen; set => Set(ref _addOpen, value); }
+
+    private string _chatSearch = "";
+    public string ChatSearch { get => _chatSearch; set { if (Set(ref _chatSearch, value)) ChatView.Refresh(); } }
+    private bool MatchesSearch(ChatLine l)
+    {
+        var q = _chatSearch.Trim();
+        return q.Length == 0 || l.Text.Contains(q, StringComparison.OrdinalIgnoreCase) || l.Who.Contains(q, StringComparison.OrdinalIgnoreCase);
+    }
 
     public bool ChatCheckedOnly
     {
@@ -170,6 +274,7 @@ public sealed class MainViewModel : Observable
         vm.CheckedChanged += _ =>
         {
             Raise(nameof(CheckedCount)); Raise(nameof(ConnectLabel)); Raise(nameof(DisconnectLabel)); Raise(nameof(AccountsSummary));
+            Raise(nameof(AllTicked)); Raise(nameof(SendFromLabel));
             if (Config.ChatCheckedOnly) ChatView?.Refresh();
             SaveSoon();
         };
@@ -180,6 +285,7 @@ public sealed class MainViewModel : Observable
     private void RaiseCounts()
     {
         Raise(nameof(CheckedCount)); Raise(nameof(ConnectLabel)); Raise(nameof(DisconnectLabel)); Raise(nameof(AccountsSummary)); Raise(nameof(HasNoAccounts));
+        Raise(nameof(AllTicked)); Raise(nameof(SendFromLabel)); Raise(nameof(OnlineCount));
     }
 
     private void AddMicrosoft()
@@ -194,6 +300,7 @@ public sealed class MainViewModel : Observable
         AddVm(vm);
         _engine.Send(new { t = "signin", id = saved.Id });
         Page = "accounts";
+        AddOpen = false;
     }
 
     private void SignInAgain(AccountVm a)
@@ -223,6 +330,7 @@ public sealed class MainViewModel : Observable
         Config.Accounts.Add(saved);
         AddVm(new AccountVm(saved));
         NewOfflineName = "";
+        AddOpen = false;
         SaveSoon();
     }
 
@@ -257,9 +365,11 @@ public sealed class MainViewModel : Observable
         return (host, port);
     }
 
-    private void Connect()
+    private void Connect() => ConnectList(Accounts.Where(a => a.IsChecked && !a.SigningIn).ToList());
+
+    private void ConnectList(List<AccountVm> list)
     {
-        var list = Accounts.Where(a => a.IsChecked && !a.SigningIn).ToList();
+        list = list.Where(a => !a.SigningIn).ToList();
         if (list.Count == 0) { Notice = "Tick the accounts to connect first."; return; }
         if (ParseAddress() is not { } addr) { Notice = "Type the server address first."; return; }
 
@@ -381,6 +491,11 @@ public sealed class MainViewModel : Observable
 
     private void AddChat(string? accountId, string text, string kind)
     {
+        if (kind == "event" && text.StartsWith("[disconnected ") && text.IndexOf("] ") is int close and > 0)
+        {
+            var nm = accountId == null ? "?" : Accounts.FirstOrDefault(a => a.Id == accountId)?.Name ?? "?";
+            NoteDisconnect(DateTime.Now, nm, text[14..close], text[(close + 2)..], live: true);
+        }
         var now = DateTime.Now;
         var who = accountId == null ? "" : Accounts.FirstOrDefault(a => a.Id == accountId)?.Name ?? "?";
         if (kind is "player" or "system" && accountId != null)
@@ -388,7 +503,7 @@ public sealed class MainViewModel : Observable
             var key = kind + "\n" + text;
             if (_recent.TryGetValue(key, out var hit) && (now - hit.at).TotalSeconds < 4 && !hit.line.AccountIds.Contains(accountId))
             {
-                hit.line.AddAccount(accountId);
+                hit.line.AddAccount(accountId, who);
                 return;
             }
             if (_recent.Count > 400)
@@ -435,9 +550,21 @@ public sealed class MainViewModel : Observable
                 a.SetDetail(Str(m, "detail"), m["retryAt"] is JsonValue r && r.TryGetValue<double>(out var at) ? (long)at : null);
                 if (m["version"] is { } v) a.Version = v.ToString();
                 if (a.State is "stopped" or "signin") { _wanted.Remove(a.Id); RememberOnline(); }
-                if (a.State != "online") a.Where = "";
+                if (a.State != "online") { a.Where = ""; a.ClearInventory(); Raise(nameof(AnyExpanded)); }
                 if (a.State is "stopped" or "signin" && !string.IsNullOrEmpty(a.Detail)) AddChat(a.Id, $"[{a.StateLabel}] {a.Detail}", "event");
-                Raise(nameof(AccountsSummary));
+                Raise(nameof(AccountsSummary)); Raise(nameof(OnlineCount)); Raise(nameof(SendFromLabel));
+                break;
+            }
+
+            case "inventory":
+            {
+                var a = Find(m);
+                if (a == null || m["slots"] is not JsonArray slots) break;
+                var list = new List<(int, string, int)>();
+                foreach (var x in slots)
+                    if (x is JsonArray e && e.Count == 3 && int.TryParse(e[0]?.ToString(), out var slot) && int.TryParse(e[2]?.ToString(), out var count))
+                        list.Add((slot, e[1]?.ToString() ?? "?", count));
+                a.SetInventory(list);
                 break;
             }
 
@@ -446,6 +573,7 @@ public sealed class MainViewModel : Observable
                 var a = Find(m);
                 if (a == null) break;
                 if (m["name"] is { } n && !string.IsNullOrEmpty(n.ToString())) a.Name = n.ToString();
+                if (m["items"] is { } it && int.TryParse(it.ToString(), out var stacks)) a.Items = stacks;
                 var parts = new List<string>();
                 if (m["world"] is { } w) parts.Add(w.ToString().Replace("minecraft:", ""));
                 if (m["health"] is { } h) parts.Add($"♥ {h}");
@@ -605,6 +733,52 @@ public sealed class MainViewModel : Observable
             settings = EngineSettings(),
             staggerSec = Math.Max(0, Config.LoginDelaySec)
         });
+    }
+
+    // ---- recent disconnects ---------------------------------------------------------------------------------------
+
+    public bool HasDisconnects => Disconnects.Count > 0;
+    private static string LogPath => System.IO.Path.Combine(Store.Folder, "disconnects.log");
+
+    private void LoadDisconnects()
+    {
+        try
+        {
+            if (!System.IO.File.Exists(LogPath)) return;
+            // Read the tail only: the file grows forever and only the last few matter here.
+            var lines = System.IO.File.ReadLines(LogPath).TakeLast(400);
+            foreach (var line in lines)
+            {
+                var f = line.Split('\t');
+                if (f.Length < 6 || !DateTime.TryParse(f[0], null, System.Globalization.DateTimeStyles.RoundtripKind, out var at)) continue;
+                NoteDisconnect(at.ToLocalTime(), f[1], f[4], f[5], live: false);
+            }
+        }
+        catch { }
+    }
+
+    private void NoteDisconnect(DateTime at, string name, string span, string reason, bool live)
+    {
+        // The same account dropped for the same reason within the hour: one row that counts.
+        var same = Disconnects.FirstOrDefault(d => d.Name == name && d.Reason == reason && (at - d.At).TotalMinutes < 60);
+        if (same != null)
+        {
+            same.Count++;
+            same.At = at;
+            int i = Disconnects.IndexOf(same);
+            if (i > 0) Disconnects.Move(i, 0);
+            return;
+        }
+        Disconnects.Insert(0, new DisconnectVm { Name = name, Span = span, Reason = reason, At = at, First = at });
+        while (Disconnects.Count > 200) Disconnects.RemoveAt(Disconnects.Count - 1);
+        Raise(nameof(HasDisconnects));
+        Raise(nameof(UnreadDisconnects));
+    }
+
+    private void OpenLog()
+    {
+        if (!System.IO.File.Exists(LogPath)) { Notice = "Nothing has disconnected yet, so there is no log."; return; }
+        try { Process.Start(new ProcessStartInfo("notepad.exe", '"' + LogPath + '"') { UseShellExecute = false }); } catch (Exception e) { Notice = e.Message; }
     }
 
     // ---- saving and closing --------------------------------------------------------------------------------------

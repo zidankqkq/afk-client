@@ -4,7 +4,7 @@ Keep several Minecraft accounts online on a server at once, with as little of yo
 started: each account is a lightweight connection that answers the server the way the game does, moves a little now
 and then, and comes back on its own when it is kicked.
 
-![The Connect page: the server, the settings, and the accounts beside them](docs/connect.png)
+![The Accounts page: the server, every account with its state, health, food and items, one inventory opened, and chat underneath](docs/accounts.png)
 
 ## Get it
 
@@ -19,14 +19,16 @@ Download `AfkClient-<version>.zip` from the [latest release](../../releases/late
 
 ## Use
 
-1. **Accounts:** add a Microsoft account (you sign in on Microsoft's own page with a code; this app never sees a
-   password) or, for offline-mode servers, a name.
-2. **Connect:** type the server, tick the accounts on the right and press **Connect**. They join one at a time, the
-   login delay apart.
-3. **Chat:** see what the accounts see, and send a message or a /command from the ticked ones. **Repeat** sends lines
-   on a timer.
+1. **Add accounts:** **Add account** takes a Microsoft account (you sign in on Microsoft's own page with a code; this
+   app never sees a password) or, for offline-mode servers, a name.
+2. **Connect:** type the server, tick the accounts and press **Connect**. They join one at a time, the login delay
+   apart.
+3. **Watch them:** the table shows each account's state, world, health, food, items, position and how long it has been
+   online. Health and food turn amber, then red, when they run low; **Full** in amber means nothing more is picked up.
+4. **Chat:** under the table, what the accounts see. A message or a /command goes out from the ticked ones;
+   **Repeat** sends lines on a timer.
 
-![The Chat page](docs/chat.png)
+Ctrl+1, 2 and 3 open the pages, Ctrl+F finds in chat and Ctrl+D drops the ticked accounts' items (press it twice).
 
 ## What it does
 
@@ -40,12 +42,20 @@ Download `AfkClient-<version>.zip` from the [latest release](../../releases/late
   or proxy sending the account somewhere, for example back to the hub after a restart).
 - **Chat that servers accept:** chat and commands are signed and acknowledged exactly as the game does it, so
   accounts are not kicked for "Chat message validation failure".
-- **Every disconnect is written down:** in the Chat page and in `disconnects.log`, with how long the account was
-  online and the reason the server gave.
+- **What each account carries:** click the item count to open its inventory in place, laid out as in the game, with
+  the totals per item and what it wears.
+- **Drop all items:** one button per account, or one for all the ticked ones, throws every stack in the hotbar, main
+  inventory and offhand, a stack at a time like Ctrl+Q in the game. Worn armour stays on. It asks for a second click
+  first, so one stray click does nothing.
+- **Every disconnect is written down:** on the Disconnects page and in `disconnects.log`, with how long the account
+  was online and the reason the server gave. The same reason again within an hour is counted on one row, a kick that
+  stops an account for good (a ban) is red, and the tab counts the new ones.
 - **The tray:** closing the window keeps the accounts online (if you want), and the app can bring back the accounts
   that were online when it last closed.
 
-![The Accounts page](docs/accounts.png)
+![The Disconnects page](docs/disconnects.png)
+
+![The Settings page](docs/settings.png)
 
 ## What to expect
 

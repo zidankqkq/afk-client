@@ -6,6 +6,7 @@
     <RootNamespace>AfkClient.App</RootNamespace>
     <AssemblyName>AfkClient</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <StartupHookSupport>false</StartupHookSupport>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
@@ -13,5 +14,9 @@
     <!-- Windows Forms is here only for the tray icon; keep its names out of the WPF code. -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The mark: the exe's icon, and also read at run time for the window and the tray. -->
+    <Resource Include="app.ico" />
   </ItemGroup>
 </Project>

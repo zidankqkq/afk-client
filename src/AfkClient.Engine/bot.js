@@ -293,6 +293,90 @@ class Bot {
       const text = plain(d.formattedMessage, version)
       if (text.trim()) this.m.chat(this.id, text, 'system')
     }))
+
+    // The player's own inventory (window 0): item and count per slot, for the window's view and for Drop all.
+    // Window 0 slots: 0 crafting result, 1-4 crafting grid, 5-8 armour, 9-35 main, 36-44 hotbar, 45 offhand.
+    this.inv = { slots: [], stateId: 0, open: null }
+    const has = (item) => (item?.itemCount ?? 0) > 0 ? { id: item.itemId, n: item.itemCount } : null
+    client.on('window_items', mine((p) => {
+      if (p.windowId !== 0) return
+      this.inv.slots = p.items.map(has)
+      this.inv.stateId = p.stateId
+      this.countItems()
+    }))
+    client.on('set_slot', mine((p) => {
+      if (p.windowId !== 0) return
+      this.inv.slots[p.slot] = has(p.item)
+      this.inv.stateId = p.stateId
+      this.countItems()
+    }))
+    client.on('set_player_inventory', mine((p) => {
+      // Numbered by the inventory, not the window: 0-8 hotbar, 9-35 main, 36-39 armour feet to head, 40 offhand.
+      const i = p.slotId
+      const slot = i < 9 ? 36 + i : i < 36 ? i : i < 40 ? 8 - (i - 36) : i === 40 ? 45 : -1
+      if (slot < 0) return
+      this.inv.slots[slot] = has(p.contents)
+      this.countItems()
+    }))
+    client.on('open_window', mine((p) => { this.inv.open = p.windowId }))
+    client.on('close_window', mine(() => { this.inv.open = null }))
+  }
+
+  countItems () {
+    let n = 0
+    for (let s = 9; s <= 45; s++) if (this.inv.slots[s]) n++
+    if (this.info.items !== n) { this.info.items = n; this.markInfo() }
+    this.invDirty = true
+  }
+
+  // What the window shows: [slot, item name, count] for every filled slot from the armour to the offhand.
+  inventoryList () {
+    let items = null
+    try { items = minecraftData(this.version).items } catch { items = null }
+    const list = []
+    for (let s = 5; s <= 45; s++) {
+      const it = this.inv?.slots[s]
+      if (!it) continue
+      const def = items?.[it.id]
+      list.push([s, def?.displayName ?? def?.name ?? `Item ${it.id}`, it.n])
+    }
+    return list
+  }
+
+  // Throws every stack in the hotbar, main inventory and offhand, the way Ctrl+Q over each slot does in the game.
+  // Worn armour stays on. One click every 0.1-0.2 s, with anti-AFK held back meanwhile.
+  dropAll () {
+    if (!this.ready || !this.inv) return false
+    if (this.dropping) return true
+    const slots = []
+    for (let s = 9; s <= 45; s++) if (this.inv.slots[s]) slots.push(s)
+    if (!slots.length) { this.m.chat(this.id, '[drop all] nothing to drop', 'event'); return true }
+    // Clicks on window 0 only count while no other container (a chest, a server menu) is open.
+    if (this.inv.open != null) { this.write('close_window', { windowId: this.inv.open }); this.inv.open = null }
+    this.dropping = true
+    const conn = this.connection
+    let i = 0
+    let dropped = 0
+    const next = () => {
+      if (this.connection !== conn || !this.ready) { this.dropping = false; return }
+      if (i >= slots.length) {
+        this.dropping = false
+        this.m.chat(this.id, `[drop all] dropped ${dropped} stack${dropped === 1 ? '' : 's'}`, 'event')
+        return
+      }
+      const slot = slots[i++]
+      if (this.inv.slots[slot]) {
+        // Button 1 with mode 4 is "throw the whole stack". The slot is reported as now empty and nothing is on the
+        // cursor, which is what the game itself sends, so the server has nothing to correct.
+        this.write('window_click', { windowId: 0, stateId: this.inv.stateId, slot, mouseButton: 1, mode: 4, changedSlots: [{ location: slot, item: undefined }], cursorItem: undefined })
+        this.inv.slots[slot] = null
+        dropped++
+        this.countItems() // the server sends nothing back when it agrees, so the count is ours to lower
+      }
+      this.later(rand(100, 200), next)
+    }
+    this.later(rand(150, 300), next)
+    return true
   }
 
   onLogin (p) {
@@ -523,7 +607,7 @@ class Bot {
   }
 
   antiAfkAction () {
-    if (!this.ready || !this.pos) return
+    if (!this.ready || !this.pos || this.dropping) return
     const a = this.settings.antiAfk
     const actions = []
     if (a.look) actions.push('look')
@@ -616,6 +700,10 @@ class Bot {
   markInfo () { this.infoDirty = true }
 
   flushInfo () {
+    if (this.invDirty) {
+      this.invDirty = false
+      this.m.send({ t: 'inventory', id: this.id, slots: this.inventoryList() })
+    }
     if (!this.infoDirty) return
     this.infoDirty = false
     this.m.send({ t: 'info', id: this.id, ...this.info })
